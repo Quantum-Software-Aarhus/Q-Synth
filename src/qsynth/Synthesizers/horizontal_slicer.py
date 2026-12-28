@@ -2,7 +2,7 @@
 
 from typing import Optional
 from collections import namedtuple
-import networkx as nx
+import rustworkx as rx
 
 from qiskit import QuantumCircuit
 from qsynth.Synthesizers.interfaces.circuit_synthesis_method import CircuitSynthesisMethod
@@ -77,16 +77,16 @@ class HorizontalSlicer(CircuitSynthesisMethod):
 
 
     def get_horizontal_slices(self, circuit: QuantumCircuit) -> list[QuantumCircuit]:
-        graph = nx.Graph()
+        graph = rx.PyGraph()
         graph.add_nodes_from(range(circuit.num_qubits))
         for gate in circuit:
             if len(gate.qubits) == 2:
                 q0 = gate_get_qubit(gate, 0)
                 q1 = gate_get_qubit(gate, 1)
-                graph.add_edge(q0, q1)
+                graph.add_edge(q0, q1, None)
             elif len(gate.qubits) != 1:
                 raise ValueError("Only 1- and 2-qubit gates are supported by HorizontalSlicer.")
-        for c in nx.connected_components(graph):
+        for c in rx.connected_components(graph):
             subcircuit = QuantumCircuit(circuit.num_qubits)
             for gate in circuit:
                 if gate_get_qubit(gate, 0) in c:
