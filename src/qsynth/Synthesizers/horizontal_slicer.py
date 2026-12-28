@@ -1,3 +1,5 @@
+# Jaco van de Pol, Dec 2026, Aarhus
+
 from typing import Optional
 from collections import namedtuple
 import networkx as nx
@@ -7,10 +9,10 @@ from qsynth.Synthesizers.interfaces.circuit_synthesis_method import CircuitSynth
 from qsynth.Synthesizers.disable_unused_qubits_synthesizer import UnusedQubitsDisabled
 from qsynth.Utilities.result import MappingResult
 from qsynth.Utilities.coupling_graph import CouplingGraph
+from qsynth.Utilities.circuit_utils import add_trailing_swaps, remove_zero_cost_swaps
 from qsynth.LayoutSynthesis.CountOptimal.circuit_utils import gate_get_qubit
 
 # TODO: divide timeout period
-# TODO: implement qubit permutation
 
 '''
 Split a circuit into horizontal slices.
@@ -54,16 +56,24 @@ class HorizontalSlicer(CircuitSynthesisMethod):
         self.test_parameters(circuit, coupling_graph, timeout, bound_value)
         opt_circuit = QuantumCircuit(circuit.num_qubits)
         slices = self.get_horizontal_slices(circuit)
-        for slice in slices:
+        for num, slice in enumerate(slices):
+            if self.verbose >= 0:
+                print(f"Horizontal slice {num}")
             result = self.base_synthesizer.run(
                 slice,
                 coupling_graph,
                 timeout,
                 bound_value
             )
+            add_trailing_swaps(result.circuit, result.final_mapping)
             opt_circuit.compose(result.circuit, inplace=True)
 
-        return MappingResult(circuit=opt_circuit, final_mapping=None)
+        if self.base_synthesizer.output_qubit_permute:
+            # we remove zero-cost swaps, mapping can change with swap removal:
+            opt_circuit, post_mapping = remove_zero_cost_swaps(opt_circuit, circuit.num_qubits)
+        else:
+            post_mapping = None
+        return MappingResult(circuit=opt_circuit, final_mapping=post_mapping)
 
 
     def get_horizontal_slices(self, circuit: QuantumCircuit) -> list[QuantumCircuit]:
@@ -92,5 +102,6 @@ class HorizontalSlicer(CircuitSynthesisMethod):
     ):
         if bound_value is not None:
             raise ValueError("Bound value is not supported by HorizontalSlicer.")
-        if self.output_qubit_permute:
-            raise ValueError("Qubit permutation is not yet supported by HorizontalSlicer.")
+        if coupling_graph is not None and self.base_synthesizer.output_qubit_permute:
+            raise ValueError(
+                f"Horizontal slicing does not support running with both layout restrictions and qubit permutation (W+R).")

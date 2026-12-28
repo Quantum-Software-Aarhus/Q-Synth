@@ -69,3 +69,68 @@ def test_run_ancillas():
     result = horizontal_slicer.run(circuit)
     assert result.circuit.size() == 3
     assert is_equivalent(circuit, result)
+
+def test_run_qubit_permute():
+    # Create a circuit with 2 components
+    circuit = QuantumCircuit(4)
+    circuit.cx(0, 1)
+    circuit.cx(1, 0)
+    circuit.cx(0, 1) # slice can be reduced => swap 0 and 1
+    circuit.cx(2,3)
+    circuit.cx(2,3) # slice can be reduced
+
+    # Create a HorizontalSlicer instance with a CnotSynthesizer
+    cnot_synthesizer = CnotSynthesizer(output_qubit_permute=True)
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+
+    result = horizontal_slicer.run(circuit)
+    assert result.circuit.size() == 0
+    assert result.final_mapping[0] == 1
+    assert is_equivalent(circuit, result)
+
+def test_platform_permutation():
+    circuit = QuantumCircuit(1)
+    coupling_graph = [[0, 1], [1, 0]]
+    cnot_synthesizer = CnotSynthesizer(output_qubit_permute=True)
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+    with pytest.raises(ValueError, match="Horizontal slicing does not support"):
+        horizontal_slicer.run(circuit, coupling_graph)
+
+def mixed_circuit():
+    circuit = QuantumCircuit(5)
+    # two independen but interleaved cnot sequences
+    circuit.cx(0,2)
+    circuit.cx(1,3)
+    circuit.cx(2,4)
+    circuit.cx(3,1)
+    circuit.cx(0,2)
+    circuit.cx(1,3)
+    circuit.cx(2,4)
+    circuit.cx(3,1)
+    return circuit
+    
+def test_mixed_circuit():
+    circuit = mixed_circuit()
+    cnot_synthesizer = CnotSynthesizer()
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+    result = horizontal_slicer.run(circuit)
+    assert result.circuit.size() == 3
+    assert is_equivalent(circuit, result)
+
+def test_mixed_circuit_permute():
+    circuit = mixed_circuit()
+    cnot_synthesizer = CnotSynthesizer(output_qubit_permute=True)
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+    result = horizontal_slicer.run(circuit)
+    assert result.circuit.size() == 2
+    assert result.final_mapping[1] == 3
+    assert is_equivalent(circuit, result)
+
+def test_mixed_circuit_platform():
+    circuit = mixed_circuit()
+    coupling_graph = [[0, 2], [2,0], [2, 4], [4,2], [1, 3], [3,1]]
+    cnot_synthesizer = CnotSynthesizer()
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+    result = horizontal_slicer.run(circuit, coupling_graph)
+    assert result.circuit.size() == 6
+    assert is_equivalent(circuit, result)
