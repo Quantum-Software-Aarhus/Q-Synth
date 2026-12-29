@@ -10,6 +10,7 @@ from qsynth.Synthesizers.clifford_synthesizer import CliffordSynthesizer
 from qsynth.Synthesizers.cnot_rz_synthesizer import CnotRzSynthesizer
 from qsynth.Synthesizers.layout_synthesizer import LayoutSynthesizer
 from qsynth.Synthesizers.peephole_synthesizer import PeepholeSynthesizer
+from qsynth.Synthesizers.horizontal_slicer import HorizontalSlicer
 from qsynth.Synthesizers.subarchitecture_synthesizer import SubarchitectureSynthesizer
 from qsynth.Synthesizers.interfaces.circuit_synthesis_method import CircuitSynthesisMethod
 from qsynth.Synthesizers.interfaces.layout_synthesis_method import LayoutSynthesisMethod
@@ -29,6 +30,7 @@ __all__ = [
     "CnotRzSynthesizer",
     "LayoutSynthesizer",
     "PeepholeSynthesizer",
+    "HorizontalSlicer",
     "SubarchitectureSynthesizer",
     "LayoutSynthesisMethod",
     "CircuitSynthesisMethod",
