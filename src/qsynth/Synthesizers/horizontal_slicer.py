@@ -1,7 +1,7 @@
 # Jaco van de Pol, Dec 2026, Aarhus
 
 import time
-from typing import Optional
+from typing import Iterator, Optional
 from collections import namedtuple
 import rustworkx as rx
 
@@ -12,6 +12,7 @@ from qsynth.Utilities.result import MappingResult
 from qsynth.Utilities.coupling_graph import CouplingGraph
 from qsynth.Utilities.circuit_utils import add_trailing_swaps, remove_zero_cost_swaps
 from qsynth.LayoutSynthesis.CountOptimal.circuit_utils import gate_get_qubit
+from qsynth.Utilities.print_utils import print_optimization_complete, print_no_plan_found, print_result_and_stats
 
 # TODO: divide timeout period
 
@@ -58,15 +59,17 @@ class HorizontalSlicer(CircuitSynthesisMethod):
         self.check_parameters(circuit, coupling_graph, timeout, bound_value)
         start_time = time.perf_counter()
         slices = list(self.get_horizontal_slices(circuit))
-        valid_solution = [False] * len(slices)
-
         if self.verbose >= 0:
             print(f"Horizontal slicing on {len(slices)} slices.")
-        slices_todo = range(len(slices))
-        time_left = None if timeout is None else timeout - (time.perf_counter() - start_time)
-        while slices_todo and (time_left is None or time_left > 0.01):
+        valid_solution = [False] * len(slices)  # track for which slices a plan is found
+        timed_out_slices = list(range(len(slices)))  # initial: pretend all slices timed out
+
+        while True: # repeat while there are slices to do and some time remains
+            time_left = None if timeout is None else timeout - (time.perf_counter() - start_time)
+            if not timed_out_slices or (time_left is not None and time_left < 0.01):
+                break
+            slices_todo, timed_out_slices = timed_out_slices, []
             slice_timeout = None if time_left is None else time_left / len(slices_todo)
-            timed_out_slices = []
             for slice_id in slices_todo:
                 if self.verbose >= 1:
                     print(f"Horizontal slice {slice_id+1}/{len(slices)} for {slice_timeout:.2f} seconds.")                
@@ -82,8 +85,6 @@ class HorizontalSlicer(CircuitSynthesisMethod):
                     timed_out_slices.append(slice_id)
                 if not result.no_plan_found:
                     valid_solution[slice_id] = True
-            slices_todo = timed_out_slices
-            time_left = None if timeout is None else timeout - (time.perf_counter() - start_time)
 
         optimal_circuit = QuantumCircuit(circuit.num_qubits)
         for s in slices:
@@ -96,14 +97,18 @@ class HorizontalSlicer(CircuitSynthesisMethod):
             post_mapping = None
 
         no_plan_found = not all(valid_solution)
+        if no_plan_found:
+            print_no_plan_found(self.verbose)
 
-        timed_out = len(slices_todo) > 0
+        timed_out = len(timed_out_slices) > 0
         if self.verbose >= 0 and timed_out:
-            print(f"Horizontal slicing timed out on {len(slices_todo)}/{len(slices)} slices.")
+            print(f"Horizontal slicing timed out on {len(timed_out_slices)}/{len(slices)} slices.")
+        elif not no_plan_found:
+            print_optimization_complete(self.verbose)
         return MappingResult(circuit=optimal_circuit, final_mapping=post_mapping, timed_out=timed_out, no_plan_found=no_plan_found)
 
 
-    def get_horizontal_slices(self, circuit: QuantumCircuit) -> list[QuantumCircuit]:
+    def get_horizontal_slices(self, circuit: QuantumCircuit) -> Iterator[QuantumCircuit]:
         graph = rx.PyGraph()
         graph.add_nodes_from(range(circuit.num_qubits))
         for gate in circuit:
@@ -118,7 +123,8 @@ class HorizontalSlicer(CircuitSynthesisMethod):
             for gate in circuit:
                 if gate_get_qubit(gate, 0) in c:
                     subcircuit.append(gate)
-            yield subcircuit
+            if subcircuit.size() > 0:
+                yield subcircuit
 
     def check_parameters(
             self,

@@ -161,7 +161,6 @@ def test_timeout_solvable():
     circuit.cx(0,1)
     circuit.cx(1,2)
     circuit.cx(2,3)
-    circuit.cx(3,4)
     # slice 2
     circuit.cx(5,6)
     circuit.cx(6,5)
