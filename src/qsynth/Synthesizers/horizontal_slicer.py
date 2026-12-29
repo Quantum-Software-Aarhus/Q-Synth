@@ -1,5 +1,6 @@
 # Jaco van de Pol, Dec 2026, Aarhus
 
+import time
 from typing import Optional
 from collections import namedtuple
 import rustworkx as rx
@@ -53,27 +54,53 @@ class HorizontalSlicer(CircuitSynthesisMethod):
             timeout: Optional[int | float] = 600,
             bound_value: Optional[int] = None
     ) -> MappingResult:
-        self.test_parameters(circuit, coupling_graph, timeout, bound_value)
-        opt_circuit = QuantumCircuit(circuit.num_qubits)
-        slices = self.get_horizontal_slices(circuit)
-        for num, slice in enumerate(slices):
-            if self.verbose >= 0:
-                print(f"Horizontal slice {num}")
-            result = self.base_synthesizer.run(
-                slice,
-                coupling_graph,
-                timeout,
-                bound_value
-            )
-            add_trailing_swaps(result.circuit, result.final_mapping)
-            opt_circuit.compose(result.circuit, inplace=True)
+
+        self.check_parameters(circuit, coupling_graph, timeout, bound_value)
+        start_time = time.perf_counter()
+        slices = list(self.get_horizontal_slices(circuit))
+        valid_solution = [False] * len(slices)
+
+        if self.verbose >= 0:
+            print(f"Horizontal slicing on {len(slices)} slices.")
+        slices_todo = range(len(slices))
+        time_left = None if timeout is None else timeout - (time.perf_counter() - start_time)
+        while slices_todo and (time_left is None or time_left > 0.01):
+            slice_timeout = None if time_left is None else time_left / len(slices_todo)
+            timed_out_slices = []
+            for slice_id in slices_todo:
+                if self.verbose >= 1:
+                    print(f"Horizontal slice {slice_id+1}/{len(slices)} for {slice_timeout:.2f} seconds.")                
+                result = self.base_synthesizer.run(
+                    slices[slice_id],
+                    coupling_graph,
+                    slice_timeout,
+                    bound_value
+                )
+                add_trailing_swaps(result.circuit, result.final_mapping)
+                slices[slice_id] = result.circuit
+                if result.timed_out:
+                    timed_out_slices.append(slice_id)
+                if not result.no_plan_found:
+                    valid_solution[slice_id] = True
+            slices_todo = timed_out_slices
+            time_left = None if timeout is None else timeout - (time.perf_counter() - start_time)
+
+        optimal_circuit = QuantumCircuit(circuit.num_qubits)
+        for s in slices:
+            optimal_circuit.compose(s, inplace=True)
 
         if self.base_synthesizer.output_qubit_permute:
             # we remove zero-cost swaps, mapping can change with swap removal:
-            opt_circuit, post_mapping = remove_zero_cost_swaps(opt_circuit, circuit.num_qubits)
+            optimal_circuit, post_mapping = remove_zero_cost_swaps(optimal_circuit, circuit.num_qubits)
         else:
             post_mapping = None
-        return MappingResult(circuit=opt_circuit, final_mapping=post_mapping)
+
+        no_plan_found = not all(valid_solution)
+
+        timed_out = len(slices_todo) > 0
+        if self.verbose >= 0 and timed_out:
+            print(f"Horizontal slicing timed out on {len(slices_todo)}/{len(slices)} slices.")
+        return MappingResult(circuit=optimal_circuit, final_mapping=post_mapping, timed_out=timed_out, no_plan_found=no_plan_found)
 
 
     def get_horizontal_slices(self, circuit: QuantumCircuit) -> list[QuantumCircuit]:
@@ -93,7 +120,7 @@ class HorizontalSlicer(CircuitSynthesisMethod):
                     subcircuit.append(gate)
             yield subcircuit
 
-    def test_parameters(
+    def check_parameters(
             self,
             circuit: QuantumCircuit,
             coupling_graph: Optional[CouplingGraph],

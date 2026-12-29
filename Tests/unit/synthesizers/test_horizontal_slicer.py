@@ -1,10 +1,7 @@
 import pytest
 
 from qiskit import QuantumCircuit
-from qsynth.Synthesizers.cnot_synthesizer import CnotSynthesizer
-from qsynth.Synthesizers.horizontal_slicer import HorizontalSlicer
-from qsynth.Utilities.result import MappingResult
-from qsynth import is_equivalent
+from qsynth import CnotSynthesizer, HorizontalSlicer, is_equivalent, is_compatible_with_coupling_graph
 
 def test_get_horizontal_slices():
     # Create a circuit with 3 components
@@ -134,3 +131,51 @@ def test_mixed_circuit_platform():
     result = horizontal_slicer.run(circuit, coupling_graph)
     assert result.circuit.size() == 6
     assert is_equivalent(circuit, result)
+
+def test_timeout_unsolvable():
+
+    # Note: this is an unsolvable synthesis problem.
+    circuit = QuantumCircuit(7)
+    circuit.cx(0,1)
+    circuit.cx(1,2)
+    circuit.cx(2,3)
+    circuit.cx(3,4) # need 5 qubits here to bypass the timeout bypass
+    circuit.cx(5,6)
+    circuit.cx(6,5)
+    circuit.cx(5,6)
+    circuit.cx(6,5)
+    coupling_graph = [[5,6], [6,5]]
+    
+    cnot_synthesizer = CnotSynthesizer()
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+    result = horizontal_slicer.run(circuit, coupling_graph, timeout=0.02)
+    assert result.timed_out
+    assert is_equivalent(circuit, result)
+    assert result.no_plan_found or is_compatible_with_coupling_graph(result.circuit, coupling_graph)
+
+def test_timeout_solvable():
+
+    # Note: this is a solvable synthesis problem, but it hopefully times out.
+    circuit = QuantumCircuit(10)
+    # slice 1
+    circuit.cx(0,1)
+    circuit.cx(1,2)
+    circuit.cx(2,3)
+    circuit.cx(3,4)
+    # slice 2
+    circuit.cx(5,6)
+    circuit.cx(6,5)
+    circuit.cx(5,6)
+    circuit.cx(6,5)
+    circuit.cx(6,7)
+    circuit.cx(7,8)
+    circuit.cx(8,9)
+    coupling_graph = [ [a,a+1] for a in range(9)] + [[a+1,a] for a in range(9)]
+
+    cnot_synthesizer = CnotSynthesizer()
+    horizontal_slicer = HorizontalSlicer(cnot_synthesizer)
+    result = horizontal_slicer.run(circuit, coupling_graph=coupling_graph, timeout=0.2)
+    assert result.timed_out
+    assert not result.no_plan_found
+    assert is_equivalent(circuit, result)
+    assert is_compatible_with_coupling_graph(result.circuit, coupling_graph)
